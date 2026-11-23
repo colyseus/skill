@@ -135,6 +135,10 @@ messages = {
 }
 ```
 
+Without a fallback, a client that sends a message type with no handler is disconnected with code `4002` (`CloseCode.WITH_ERROR`). On the client, `room.onLeave` fires with that code, and the SDK doesn't try to reconnect. In [devMode](https://docs.colyseus.io/server/devmode.md), the client stays connected, and `room.onError` receives an `INVALID_PAYLOAD` (`4217`) error instead.
+
+The server logs a warning when this happens. To report these messages yourself, for example to an error tracker, define [`onUnhandledMessage()`](https://docs.colyseus.io/room/lifecycle.md#on-unhandled-message).
+
 #### Registering handlers at runtime
 
 The declarative `messages` map covers most cases. You may also register a handler imperatively with `this.onMessage()`. It returns a function that removes the handler when called.
@@ -937,7 +941,7 @@ async onJoin (client, options, auth?) {
 
 > **Note:**
 >
-> New in 0.17. See [Automatic Reconnection](https://docs.colyseus.io/room/reconnection.md) for more details.
+> See [Automatic Reconnection](https://docs.colyseus.io/room/reconnection.md) for more details.
 
 Triggered when a client disconnects unexpectedly (without consent). This hook is the recommended place to use `allowReconnection()`.
 
@@ -962,7 +966,7 @@ async onDrop (client, code) {
 
 > **Note:**
 >
-> New in 0.17. See [Automatic Reconnection](https://docs.colyseus.io/room/reconnection.md) for more details.
+> See [Automatic Reconnection](https://docs.colyseus.io/room/reconnection.md) for more details.
 
 Triggered when a client successfully reconnects to the room after calling `allowReconnection()`.
 
@@ -1066,6 +1070,33 @@ onUncaughtException (err: Error, methodName: string) {
 > **Note:**
 >
 > See [Exception Handling](https://docs.colyseus.io/room/exception-handling.md) for more details.
+
+---
+
+## On Unhandled Message
+
+Define `onUnhandledMessage()` to be notified when a client sends a message type that has no `onMessage()` handler and no [`"*"` fallback](https://docs.colyseus.io/room.md#fallback-for-all-messages). Use it to report these messages, for example to an error tracker.
+
+```ts filename="MyRoom.ts"
+import * as Sentry from "@sentry/node";
+
+onUnhandledMessage (client: Client, type: string | number, message: unknown) {
+    Sentry.captureMessage(`Unhandled message "${type}"`, {
+        extra: { roomId: this.roomId, sessionId: client.sessionId, message },
+    });
+}
+```
+
+`onUnhandledMessage()` doesn't change what happens to the message. After it returns, the server still:
+
+- disconnects the client with code `4002` (`CloseCode.WITH_ERROR`) for `room.send()` and `room.sendBytes()`. In [devMode](https://docs.colyseus.io/server/devmode.md), the client stays connected, and `room.onError` receives an `INVALID_PAYLOAD` (`4217`) error instead.
+- rejects `room.request()` with a `no_handler` error.
+
+Without `onUnhandledMessage()`, the server logs a warning when a `room.send()` or `room.sendBytes()` message has no handler.
+
+> **Note:**
+>
+> To accept every message type instead of disconnecting the client, register a [`"*"` fallback](https://docs.colyseus.io/room.md#fallback-for-all-messages) handler. The fallback doesn't answer `room.request()`, so unhandled requests still reach `onUnhandledMessage()`.
 
 ---
 
@@ -1415,8 +1446,8 @@ Source: https://docs.colyseus.io/room/timing-events
 
 Colyseus supports two complementary reconnection flows. Both require the server to hold the client's seat via [`allowReconnection()`](#allowreconnectionclient-seconds):
 
-- **[Automatic reconnection](#automatic-reconnection)**: the SDK detects the drop and retries with exponential backoff. The same `room` instance survives, so your listeners stay attached. Introduced in version 0.17.
-- **[Manual reconnection](#manual-reconnection)**: the client rejoins later by calling `client.reconnect()` with a stored `reconnectionToken`. Use it when the app itself restarts (a page reload, an app switch on mobile) or after automatic retries give up. Available in all versions.
+- **[Automatic reconnection](#automatic-reconnection)**: the SDK detects the drop and retries with exponential backoff. The same `room` instance survives, so your listeners stay attached.
+- **[Manual reconnection](#manual-reconnection)**: the client rejoins later by calling `client.reconnect()` with a stored `reconnectionToken`. Use it when the app itself restarts (a page reload, an app switch on mobile) or after automatic retries give up.
 
 ## Overview
 
